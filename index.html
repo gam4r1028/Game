@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Blink Rhythm — Blink-Controlled Rhythm Game</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; }
+  body {
+    background: #08080f;
+    color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #app { position: relative; width: 100vw; height: 100vh; }
+
+  .screen {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 20px;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.35s ease;
+    z-index: 1;
+  }
+  .screen.active { opacity: 1; pointer-events: auto; z-index: 2; }
+
+  /* Loading */
+  #loading {
+    position: fixed; inset: 0;
+    background: rgba(8,8,15,0.98);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    z-index: 999;
+    transition: opacity 0.4s;
+  }
+  #loading.hidden { opacity: 0; pointer-events: none; }
+  .spinner {
+    width: 48px; height: 48px;
+    border: 3px solid rgba(255,255,255,0.08);
+    border-top-color: #4a9eff;
+    border-radius: 50%;
+    animation: spin 0.9s linear infinite;
+    margin-bottom: 18px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loadingText { color: #888; font-size: 0.95rem; text-align: center; padding: 0 20px; }
+
+  /* Buttons */
+  .btn {
+    background: linear-gradient(135deg, #4a9eff, #7b5cff);
+    border: none; color: #fff;
+    padding: 14px 36px;
+    font-size: 1rem; font-weight: 600;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.15s;
+    box-shadow: 0 4px 20px rgba(74,158,255,0.3);
+  }
+  .btn:hover { transform: translateY(-1px); box-shadow: 0 6px 25px rgba(74,158,255,0.45); }
+  .btn:active { transform: translateY(0); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+  .btn.secondary { background: rgba(255,255,255,0.08); box-shadow: none; }
+
+  /* Intro */
+  #intro h1 {
+    font-size: clamp(2rem, 6vw, 3.5rem);
+    font-weight: 800; letter-spacing: -1px;
+    background: linear-gradient(135deg, #4a9eff 0%, #7b5cff 50%, #ff8c42 100%);
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent;
+    margin-bottom: 16px; text-align: center;
+  }
+  #intro p {
+    color: #9aa; max-width: 500px; text-align: center;
+    line-height: 1.6; margin-bottom: 28px; font-size: 0.95rem;
+  }
+  .intro-features { display: flex; gap: 24px; margin-bottom: 32px; flex-wrap: wrap; justify-content: center; }
+  .feature { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 0.8rem; color: #889; }
+  .feature-icon {
+    width: 44px; height: 44px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.3rem; background: rgba(255,255,255,0.05);
+  }
+
+  /* Calibration */
+  .calib-preview {
+    position: relative; width: min(400px, 90vw);
+    aspect-ratio: 4/3; border-radius: 16px; overflow: hidden;
+    background: #000; margin-bottom: 20px;
+    border: 2px solid rgba(255,255,255,0.08);
+  }
+  .calib-preview video {
+    width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);
+  }
+  .calib-eyes { display: flex; gap: 40px; margin-bottom: 20px; }
+  .eye-indicator { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .eye-dot {
+    width: 60px; height: 60px; border-radius: 50%;
+    border: 3px solid rgba(255,255,255,0.15);
+    transition: all 0.15s;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.5rem;
+  }
+  .eye-dot.closed { border-color: #4a9eff; background: rgba(74,158,255,0.25); }
+  .eye-dot.orange.closed { border-color: #ff8c42; background: rgba(255,140,66,0.25); }
+  .eye-label { font-size: 0.75rem; color: #889; }
+  #calibTitle { margin-bottom: 12px; font-size: 1.4rem; }
+  #calibInstruction {
+    color: #9aa; text-align: center; max-width: 460px;
+    margin-bottom: 24px; line-height: 1.5; font-size: 0.95rem;
+  }
+  .progress-bar {
+    width: 240px; height: 4px; background: rgba(255,255,255,0.1);
+    border-radius: 2px; margin-bottom: 20px; overflow: hidden;
+  }
+  .progress-bar-fill {
+    height: 100%; background: linear-gradient(90deg, #4a9eff, #7b5cff);
+    width: 0%; transition: width 0.1s linear;
+  }
+
+  /* Song select */
+  #songSelect h2 { margin-bottom: 28px; font-size: 1.6rem; font-weight: 700; }
+  .song-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 16px; max-width: 820px; width: 100%;
+  }
+  .song-card {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px; padding: 20px; cursor: pointer;
+    transition: all 0.2s; position: relative; overflow: hidden;
+  }
+  .song-card::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+    background: var(--accent, #4a9eff); opacity: 0.6;
+  }
+  .song-card:hover {
+    background: rgba(255,255,255,0.08);
+    border-color: rgba(255,255,255,0.2);
+    transform: translateY(-3px);
+  }
+  .song-card h3 { font-size: 1.1rem; margin-bottom: 4px; }
+  .song-card .artist { color: #889; font-size: 0.82rem; margin-bottom: 12px; }
+  .song-card .meta { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tag {
+    font-size: 0.7rem; padding: 3px 9px; border-radius: 999px;
+    background: rgba(255,255,255,0.07); color: #aaa;
+  }
+  .tag.diff-easy { background: rgba(80,220,120,0.15); color: #50dc78; }
+  .tag.diff-medium { background: rgba(255,200,80,0.15); color: #ffc850; }
+  .tag.diff-hard { background: rgba(255,90,90,0.15); color: #ff5a5a; }
+
+  /* Gameplay */
+  #gameplay { padding: 0; }
+  #gameCanvas { width: 100%; height: 100%; display: block; }
+  #gameUI {
+    position: absolute; top: 16px; left: 16px; right: 16px;
+    display: flex; justify-content: space-between;
+    pointer-events: none; z-index: 10; gap: 10px;
+  }
+  .hud-box {
+    background: rgba(8,8,15,0.65);
+    backdrop-filter: blur(8px);
+    padding: 8px 16px; border-radius: 12px;
+    font-size: 0.9rem; font-weight: 600;
+    border: 1px solid rgba(255,255,255,0.06);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .hud-box .label { color: #889; font-weight: 400; font-size: 0.75rem; }
+  #scoreVal { color: #4a9eff; }
+  #comboVal { color: #ff8c42; }
+
+  #gameCamera {
+    position: absolute; bottom: 16px; right: 16px;
+    width: 160px; height: 120px; border-radius: 12px;
+    overflow: hidden; border: 1px solid rgba(255,255,255,0.1);
+    z-index: 10; background: #000;
+  }
+  #gameCamera video {
+    width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1);
+  }
+  #gameCamera .eye-overlay {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 4px; pointer-events: none;
+  }
+  .eye-mini {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.2);
+    background: rgba(0,0,0,0.4); transition: all 0.1s;
+  }
+  .eye-mini.closed.blue { border-color: #4a9eff; background: rgba(74,158,255,0.5); box-shadow: 0 0 12px rgba(74,158,255,0.8); }
+  .eye-mini.closed.orange { border-color: #ff8c42; background: rgba(255,140,66,0.5); box-shadow: 0 0 12px rgba(255,140,66,0.8); }
+
+  #beatIndicator {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 300px; height: 300px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.1);
+    pointer-events: none; z-index: 5; opacity: 0;
+    transition: opacity 0.1s;
+  }
+
+  #gameCountdown {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 6rem; font-weight: 800; color: #fff;
+    text-shadow: 0 0 40px rgba(74,158,255,0.8);
+    pointer-events: none; z-index: 20; opacity: 0;
+  }
+
+  /* Results */
+  #results h2 { font-size: 1.8rem; margin-bottom: 24px; }
+  .result-stats { display: flex; gap: 32px; margin-bottom: 32px; flex-wrap: wrap; justify-content: center; }
+  .result-stat { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .result-stat .val { font-size: 2rem; font-weight: 800; color: #4a9eff; }
+  .result-stat .lbl { font-size: 0.8rem; color: #889; }
+  .result-buttons { display: flex; gap: 12px; }
+</style>
+</head>
+<body>
+
+<div id="loading">
+  <div class="spinner"></div>
+  <div id="loadingText">Loading AI model…</div>
+</div>
+
+<div id="app">
+
+  <div id="intro" class="screen active">
+    <h1>BLINK RHYTHM</h1>
+    <p>Blink to the beat! Close your <strong style="color:#4a9eff">left eye</strong> for blue notes, your <strong style="color:#ff8c42">right eye</strong> for orange notes. Close both eyes for simultaneous notes.</p>
+    <div class="intro-features">
+      <div class="feature"><div class="feature-icon">👁️</div><span>Left eye = Blue</span></div>
+      <div class="feature"><div class="feature-icon">👁️</div><span>Right eye = Orange</span></div>
+      <div class="feature"><div class="feature-icon">✋</div><span>Hold notes</span></div>
+      <div class="feature"><div class="feature-icon">✨</div><span>Simultaneous</span></div>
+    </div>
+    <button class="btn" id="startBtn">Enable Camera &amp; Start</button>
+  </div>
+
+  <div id="calibration" class="screen">
+    <h2 id="calibTitle">Calibration</h2>
+    <div class="calib-preview">
+      <video id="calibVideo" autoplay playsinline muted></video>
+    </div>
+    <div class="calib-eyes">
+      <div class="eye-indicator">
+        <div class="eye-dot" id="eyeDotL">👁️</div>
+        <div class="eye-label">Left eye</div>
+      </div>
+      <div class="eye-indicator">
+        <div class="eye-dot orange" id="eyeDotR">👁️</div>
+        <div class="eye-label">Right eye</div>
+      </div>
+    </div>
+    <div class="progress-bar"><div class="progress-bar-fill" id="calibProgress"></div></div>
+    <p id="calibInstruction">Preparing…</p>
+    <button class="btn" id="calibBtn" style="display:none">Continue</button>
+  </div>
+
+  <div id="songSelect" class="screen">
+    <h2>Choose a Track</h2>
+    <div class="song-grid" id="songGrid"></div>
+  </div>
+
+  <div id="gameplay" class="screen">
+    <canvas id="gameCanvas"></canvas>
+    <div id="beatIndicator"></div>
+    <div id="gameCountdown"></div>
+    <div id="gameUI">
+      <div class="hud-box"><span class="label">SCORE</span><span id="scoreVal">0</span></div>
+      <div class="hud-box" id="songNameHud">—</div>
+      <div class="hud-box"><span class="label">COMBO</span><span id="comboVal">0</span></div>
+    </div>
+    <div id="gameCamera">
+      <video id="gameVideo" autoplay playsinline muted></video>
+      <div class="eye-overlay">
+        <div class="eye-mini blue" id="miniEyeL"></div>
+        <div class="eye-mini orange" id="miniEyeR"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="results" class="screen">
+    <h2>Song Complete!</h2>
+    <div class="result-stats">
+      <div class="result-stat"><div class="val" id="resScore">0</div><div class="lbl">Score</div></div>
+      <div class="result-stat"><div class="val" id="resCombo">0</div><div class="lbl">Max Combo</div></div>
+      <div class="result-stat"><div class="val" id="resAccuracy">0%</div><div class="lbl">Accuracy</div></div>
+    </div>
+    <div class="result-buttons">
+      <button class="btn" id="playAgainBtn">Play Again</button>
+      <button class="btn secondary" id="songSelectBtn">Song Select</button>
+    </div>
+  </div>
+
+</div>
+
+<video id="hiddenVideo" autoplay playsinline muted style="display:none"></video>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.9/vision_bundle.mjs";
+
+const $ = id => document.getElementById(id);
+const $$ = sel => document.querySelectorAll(sel);
+
+const EYE_A = [33, 160, 158, 133, 153, 144];     // image-left  (person's right eye)
+const EYE_B = [263, 387, 385, 362, 373, 380];    // image-right (person's left eye)
+
+const LEAD_TIME = 2000;
+const HIT_WINDOW = 220;
+const PERFECT_WINDOW = 90;
+
+const state = {
+  faceLandmarker: null,
+  stream: null,
+  video: null,
+  detectionActive: false,
+
+  earA: 0.3, earB: 0.3,
+  eyeAClosed: false, eyeBClosed: false,
+  eyeAJustClosed: false, eyeBJustClosed: false,
+
+  threshA: { open: 0.24, close: 0.18 },
+  threshB: { open: 0.24, close: 0.18 },
+  calibrated: false,
+
+  calib: { phase: 'idle', openA: [], openB: [], closedA: [], closedB: [], progress: 0 },
+
+  game: {
+    running: false, song: null, notes: [],
+    startTime: 0, leadIn: 3000,
+    score: 0, combo: 0, maxCombo: 0,
+    totalNotes: 0, hits: 0, perfects: 0,
+    effects: [], beatPulse: 0, finished: false,
+  }
+};
+
+let detectionStarted = false;
+let detectionActive = false;
+let lastDetect = 0;
+let faceDetected = false;
+let gameRafId = null;
+let countdownRafId = null;
+
+const audio = {
+  ctx: null,
+  init() {
+    if (!this.ctx || this.ctx.state === 'closed') {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+  },
+  async resume() {
+    if (this.ctx && this.ctx.state === 'suspended') await this.ctx.resume();
+  },
+  noiseBuffer() {
+    const b = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.4, this.ctx.sampleRate);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return b;
+  },
+  kick(t) {
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.frequency.setValueAtTime(160, t);
+    o.frequency.exponentialRampToValueAtTime(0.01, t + 0.35);
+    g.gain.setValueAtTime(0.7, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    o.connect(g).connect(this.ctx.destination);
+    o.start(t); o.stop(t + 0.4);
+  },
+  snare(t) {
+    const n = this.ctx.createBufferSource(); n.buffer = this.noiseBuffer();
+    const f = this.ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1400;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    n.connect(f).connect(g).connect(this.ctx.destination);
+    n.start(t); n.stop(t + 0.25);
+  },
+  hihat(t, vol = 0.12) {
+    const n = this.ctx.createBufferSource(); n.buffer = this.noiseBuffer();
+    const f = this.ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 8000;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    n.connect(f).connect(g).connect(this.ctx.destination);
+    n.start(t); n.stop(t + 0.08);
+  },
+  tone(t, freq, dur, type = 'sine', vol = 0.18) {
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.015);
+    g.gain.setValueAtTime(vol, t + dur - 0.04);
+    g.gain.linearRampToValueAtTime(0, t + dur);
+    o.connect(g).connect(this.ctx.destination);
+    o.start(t); o.stop(t + dur + 0.05);
+  },
+  scheduleSong(song, startTime) {
+    const stepMs = 60000 / song.bpm / 4;
+    const beatMs = 60000 / song.bpm;
+    const totalMs = song.duration + 4000;
+    const totalSteps = Math.floor(totalMs / stepMs);
+    const drum = song.drum;
+    for (let s = 0; s < totalSteps; s++) {
+      const t = startTime + (s * stepMs) / 1000;
+      const ch = drum[s % drum.length];
+      if (ch === 'K') this.kick(t);
+      else if (ch === 'S') this.snare(t);
+      else if (ch === 'h') this.hihat(t);
+    }
+    const bass = song.bass;
+    for (let b = 0; b * beatMs < totalMs; b++) {
+      const freq = bass[b % bass.length];
+      const t = startTime + (b * beatMs) / 1000;
+      this.tone(t, freq, (beatMs / 1000) * 0.85, 'sawtooth', 0.10);
+    }
+    const lead = song.lead;
+    for (let b = 0; b * beatMs < totalMs; b += 2) {
+      const freq = lead[Math.floor(b / 2) % lead.length];
+      const t = startTime + (b * beatMs) / 1000;
+      this.tone(t, freq, (beatMs / 1000) * 1.4, 'square', 0.06);
+    }
+  }
+};
+
+function expandSections(sections, bpm, holdBeats) {
+  const beatMs = 60000 / bpm;
+  const notes = [];
+  for (const sec of sections) {
+    const pat = sec.pattern;
+    for (let i = 0; i < pat.length; i++) {
+      const c = pat[i];
+      const beat = sec.startBeat + i;
+      if (c === 'L' || c === 'R' || c === 'B') {
+        notes.push({ beat, time: beat * beatMs, type: c, hold: 0, hit: false, missed: false, holdDone: true });
+      } else if (c === 'l' || c === 'r') {
+        notes.push({ beat, time: beat * beatMs, type: c.toUpperCase(), hold: holdBeats * beatMs, hit: false, missed: false, holdDone: false });
+      }
+    }
+  }
+  return notes.sort((a, b) => a.time - b.time);
+}
+
+const SONGS = [
+  {
+    id: 'believer', name: 'Believer', artist: 'Inspired by Imagine Dragons',
+    bpm: 125, duration: 46000, difficulty: 'medium', color: '#ff5555',
+    drum: 'K.h.S.h.K.h.S.hh',
+    bass: [55, 55, 82.41, 55, 65.41, 55, 73.42, 65.41],
+    lead: [440, 440, 523.25, 493.88, 440, 392, 440, 392],
+    sections: [
+      { startBeat: 8,  pattern: 'L.R.B.L.R.B.L.R.' },
+      { startBeat: 24, pattern: 'l.R.B.L.r.B.L.R.' },
+      { startBeat: 40, pattern: 'L.R.B.L.R.B.L.R.' },
+      { startBeat: 56, pattern: 'B.L.R.B.L.R.B.L.' },
+      { startBeat: 72, pattern: 'l.R.l.R.B.L.R.B.' },
+    ],
+    holdBeats: 1,
+  },
+  {
+    id: 'faded', name: 'Faded', artist: 'Inspired by Alan Walker',
+    bpm: 90, duration: 46000, difficulty: 'easy', color: '#4a9eff',
+    drum: 'K...h...S...h...',
+    bass: [43.65, 43.65, 65.41, 43.65, 58.27, 43.65, 51.91, 65.41],
+    lead: [349.23, 440, 523.25, 440, 349.23, 440, 523.25, 440],
+    sections: [
+      { startBeat: 8,  pattern: 'L...R...B...L...' },
+      { startBeat: 24, pattern: 'l...R...r...B...' },
+      { startBeat: 40, pattern: 'L.R.B.L.R.B.L.R.' },
+      { startBeat: 56, pattern: 'B...L...R...B...' },
+    ],
+    holdBeats: 2,
+  },
+  {
+    id: 'titanium', name: 'Titanium', artist: 'Inspired by David Guetta',
+    bpm: 126, duration: 46000, difficulty: 'hard', color: '#7b5cff',
+    drum: 'K.h.S.hhK.h.S.hh',
+    bass: [65.41, 65.41, 98, 65.41, 116.54, 65.41, 110, 98],
+    lead: [329.63, 329.63, 392, 329.63, 293.66, 329.63, 392, 293.66],
+    sections: [
+      { startBeat: 8,  pattern: 'L.R.L.R.B.L.R.B.' },
+      { startBeat: 24, pattern: 'L.R.B.L.R.B.L.R.' },
+      { startBeat: 40, pattern: 'l.R.B.L.R.r.L.R.' },
+      { startBeat: 56, pattern: 'L.R.B.L.R.B.L.R.' },
+      { startBeat: 72, pattern: 'B.L.R.B.L.R.B.L.' },
+      { startBeat: 88, pattern: 'L.R.B.L.' },
+    ],
+    holdBeats: 1,
+  },
+];
+
+async function initMediaPipe() {
+  $('loadingText').textContent = 'Loading AI model…';
+  const vision = await FilesetResolver.forVisionTasks(
+    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.9/wasm'
+  );
+  state.faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+    baseOptions: {
+      modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+      delegate: 'GPU'
+    },
+    runningMode: 'VIDEO',
+    numFaces: 1,
+    outputFaceBlendshapes: false,
+  });
+}
+
+async function initCamera() {
+  try {
+    state.stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+      audio: false
+    });
+  } catch (e) {
+    throw new Error('Camera access denied. Please allow camera permissions and reload.');
+  }
+  state.video = $('hiddenVideo');
+  state.video.srcObject = state.stream;
+  await state.video.play();
+  $('calibVideo').srcObject = state.stream;
+  $('gameVideo').srcObject = state.stream;
+}
+
+function ear(landmarks, idx) {
+  const p1 = landmarks[idx[0]];
+  const p2 = landmarks[idx[1]];
+  const p3 = landmarks[idx[2]];
+  const p4 = landmarks[idx[3]];
+  const p5 = landmarks[idx[4]];
+  const p6 = landmarks[idx[5]];
+  const v1 = Math.hypot(p2.x - p6.x, p2.y - p6.y);
+  const v2 = Math.hypot(p3.x - p5.x, p3.y - p5.y);
+  const h  = Math.hypot(p1.x - p4.x, p1.y - p4.y);
+  return (v1 + v2) / (2 * h + 1e-6);
+}
+
+function updateClosed(which, val, thresh) {
+  const closedKey = which === 'A' ? 'eyeAClosed' : 'eyeBClosed';
+  const justClosedKey = which === 'A' ? 'eyeAJustClosed' : 'eyeBJustClosed';
+  const wasClosed = state[closedKey];
+  if (!wasClosed && val < thresh.close) {
+    state[closedKey] = true;
+    state[justClosedKey] = true;
+  } else if (wasClosed && val > thresh.open) {
+    state[closedKey] = false;
+  }
+}
+
+function detectionLoop(now) {
+  if (!detectionActive) return;
+  requestAnimationFrame(detectionLoop);
+
+  if (!state.faceLandmarker || !state.video || state.video.readyState < 2 || state.video.videoWidth === 0) return;
+
+  if (now - lastDetect < 30) return;
+  lastDetect = now;
+
+  try {
+    const results = state.faceLandmarker.detectForVideo(state.video, now);
+    if (results.faceLandmarks && results.faceLandmarks.length > 0) {
+      faceDetected = true;
+      const lm = results.faceLandmarks[0];
+      state.earA = ear(lm, EYE_A);
+      state.earB = ear(lm, EYE_B);
+      updateClosed('A', state.earA, state.threshA);
+      updateClosed('B', state.earB, state.threshB);
+    } else {
+      faceDetected = false;
+    }
+  } catch (e) {}
+}
+
+async function startCalibration() {
+  showScreen('calibration');
+  state.calib = { phase: 'idle', openA: [], openB: [], closedA: [], closedB: [], progress: 0 };
+  await sleep(1500);
+
+  if (!faceDetected) {
+    $('calibInstruction').textContent = 'Face not detected. Please position your face in the camera and try again.';
+    $('calibBtn').style.display = 'block';
+    $('calibBtn').textContent = 'Retry';
+    $('calibBtn').onclick = () => startCalibration();
+    return;
+  }
+
+  $('calibTitle').textContent = 'Step 1: Eyes Open';
+  $('calibInstruction').textContent = 'Look at the camera with both eyes WIDE OPEN.';
+  $('calibBtn').style.display = 'none';
+  await sleep(1200);
+
+  const OPEN_DURATION = 2500;
+  const startT = performance.now();
+  await new Promise(resolve => {
+    function sample() {
+      const elapsed = performance.now() - startT;
+      $('calibProgress').style.width = Math.min(50, (elapsed / OPEN_DURATION) * 50) + '%';
+      if (faceDetected) { state.calib.openA.push(state.earA); state.calib.openB.push(state.earB); }
+      if (elapsed < OPEN_DURATION) requestAnimationFrame(sample); else resolve();
+    }
+    requestAnimationFrame(sample);
+  });
+
+  $('calibTitle').textContent = 'Step 2: Eyes Closed';
+  $('calibInstruction').textContent = 'Now CLOSE BOTH EYES tightly. Keep them closed.';
+  await sleep(1000);
+
+  const CLOSED_DURATION = 2500;
+  const startT2 = performance.now();
+  await new Promise(resolve => {
+    function sample() {
+      const elapsed = performance.now() - startT2;
+      $('calibProgress').style.width = (50 + Math.min(50, (elapsed / CLOSED_DURATION) * 50)) + '%';
+      if (faceDetected) { state.calib.closedA.push(state.earA); state.calib.closedB.push(state.earB); }
+      if (elapsed < CLOSED_DURATION) requestAnimationFrame(sample); else resolve();
+    }
+    requestAnimationFrame(sample);
+  });
+
+  const median = arr => { if (!arr.length) return 0; const s = [...arr].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+  const oA = median(state.calib.openA), cA = median(state.calib.closedA);
+  const oB = median(state.calib.openB), cB = median(state.calib.closedB);
+  console.log('Calibration RAW:', { oA, cA, oB, cB });
+
+  if (oA - cA < 0.04 || oB - cB < 0.04) {
+    $('calibTitle').textContent = 'Calibration Failed';
+    $('calibInstruction').textContent = 'Could not detect a clear difference between open and closed eyes. Please try again with better lighting.';
+    $('calibBtn').style.display = 'block';
+    $('calibBtn').textContent = 'Retry';
+    $('calibBtn').onclick = () => startCalibration();
+    return;
+  }
+
+  const midA = (oA + cA) / 2, midB = (oB + cB) / 2;
+  const marginA = Math.max(0.015, (oA - cA) * 0.15);
+  const marginB = Math.max(0.015, (oB - cB) * 0.15);
+  state.threshA = { open: midA + marginA, close: midA - marginA };
+  state.threshB = { open: midB + marginB, close: midB - marginB };
+  state.calibrated = true;
+  console.log('Thresholds:', state.threshA, state.threshB);
+
+  $('calibTitle').textContent = 'Calibration Complete ✓';
+  $('calibInstruction').textContent = `Eyes detected! Open: ${oA.toFixed(2)}/${oB.toFixed(2)} · Closed: ${cA.toFixed(2)}/${cB.toFixed(2)}`;
+  $('calibProgress').style.width = '100%';
+  $('calibBtn').style.display = 'block';
+  $('calibBtn').textContent = 'Choose Song';
+  $('calibBtn').onclick = () => { $('calibBtn').onclick = null; showScreen('songSelect'); renderSongSelect(); };
+}
+
+function updateCalibIndicators() {
+  $('eyeDotL').classList.toggle('closed', state.eyeBClosed);
+  $('eyeDotR').classList.toggle('closed', state.eyeAClosed);
+  $('miniEyeL').classList.toggle('closed', state.eyeBClosed);
+  $('miniEyeR').classList.toggle('closed', state.eyeAClosed);
+}
+
+function showScreen(name) {
+  $$('.screen').forEach(s => s.classList.remove('active'));
+  $(name).classList.add('active');
+}
+
+function renderSongSelect() {
+  const grid = $('songGrid');
+  grid.innerHTML = '';
+  for (const song of SONGS) {
+    const card = document.createElement('div');
+    card.className = 'song-card';
+    card.style.setProperty('--accent', song.color);
+    const diffClass = song.difficulty === 'easy' ? 'diff-easy' :
+                      song.difficulty === 'medium' ? 'diff-medium' : 'diff-hard';
+    card.innerHTML = `
+      <h3>${song.name}</h3>
+      <div class="artist">${song.artist}</div>
+      <div class="meta">
+        <span class="tag">${song.bpm} BPM</span>
+        <span class="tag ${diffClass}">${song.difficulty}</span>
+        <span class="tag">${Math.round(song.duration / 1000)}s</span>
+      </div>`;
+    card.onclick = () => startGame(song);
+    grid.appendChild(card);
+  }
+}
+
+function startGame(song) {
+  if (gameRafId) cancelAnimationFrame(gameRafId);
+  if (countdownRafId) cancelAnimationFrame(countdownRafId);
+
+  showScreen('gameplay');
+  const notes = expandSections(song.sections, song.bpm, song.holdBeats);
+
+  state.game = {
+    running: true, song, notes,
+    startTime: 0, leadIn: 3000,
+    score: 0, combo: 0, maxCombo: 0,
+    totalNotes: notes.length, hits: 0, perfects: 0,
+    effects: [], beatPulse: 0, finished: false,
+  };
+
+  $('scoreVal').textContent = '0';
+  $('comboVal').textContent = '0';
+  $('songNameHud').textContent = song.name;
+
+  resizeCanvas();
+
+  audio.init();
+  audio.resume().then(() => {
+    const ctxStart = audio.ctx.currentTime + state.game.leadIn / 1000;
+    audio.scheduleSong(song, ctxStart);
+    state.game.startTime = performance.now() + state.game.leadIn;
+    state.eyeAJustClosed = false;
+    state.eyeBJustClosed = false;
+    gameRafId = requestAnimationFrame(gameLoop);
+    countdownRafId = requestAnimationFrame(countdownLoop);
+  }).catch(err => {
+    console.error('Audio resume failed:', err);
+    state.game.startTime = performance.now() + state.game.leadIn;
+    gameRafId = requestAnimationFrame(gameLoop);
+    countdownRafId = requestAnimationFrame(countdownLoop);
+  });
+}
+
+function countdownLoop() {
+  const g = state.game;
+  if (!g.running) return;
+  const t = performance.now() - g.startTime;
+  if (t < 0) {
+    const rem = -t;
+    if (rem > 2500) $('gameCountdown').style.opacity = '0';
+    else if (rem > 1500) { $('gameCountdown').textContent = '3'; $('gameCountdown').style.opacity = '1'; }
+    else if (rem > 500) { $('gameCountdown').textContent = '2'; $('gameCountdown').style.opacity = '1'; }
+    else { $('gameCountdown').textContent = '1'; $('gameCountdown').style.opacity = '1'; }
+    countdownRafId = requestAnimationFrame(countdownLoop);
+  } else if (t < 500) {
+    $('gameCountdown').textContent = 'GO!';
+    $('gameCountdown').style.opacity = '1';
+    countdownRafId = requestAnimationFrame(countdownLoop);
+  } else {
+    $('gameCountdown').style.opacity = '0';
+  }
+}
+
+function gameLoop() {
+  const g = state.game;
+  if (!g.running) return;
+  const t = performance.now() - g.startTime;
+
+  processNotes(t);
+
+  const beatMs = 60000 / g.song.bpm;
+  g.beatPulse = Math.max(0, 1 - ((t % beatMs) / beatMs) * 3);
+  const bi = $('beatIndicator');
+  if (g.beatPulse > 0.05) {
+    bi.style.opacity = g.beatPulse * 0.6;
+    bi.style.transform = `translate(-50%, -50%) scale(${1 + g.beatPulse * 0.15})`;
+  } else bi.style.opacity = '0';
+
+  updateCalibIndicators();
+
+  const allDone = g.notes.every(n => n.hit || n.missed);
+  if (t > g.song.duration + 2500 && allDone) { endGame(); return; }
+  if (t > g.song.duration + 8000) { endGame(); return; }
+
+  renderGame(t);
+  gameRafId = requestAnimationFrame(gameLoop);
+}
+
+function processNotes(t) {
+  const g = state.game;
+  const justClosedA = state.eyeAJustClosed;
+  const justClosedB = state.eyeBJustClosed;
+  const closedA = state.eyeAClosed;
+  const closedB = state.eyeBClosed;
+  state.eyeAJustClosed = false;
+  state.eyeBJustClosed = false;
+
+  for (const note of g.notes) {
+    if (note.missed) continue;
+
+    if (note.hit && note.hold > 0 && !note.holdDone) {
+      handleActiveHold(note, t);
+      continue;
+    }
+    if (note.hit) continue;
+
+    const dt = t - note.time;
+    if (dt > HIT_WINDOW) { note.missed = true; g.combo = 0; continue; }
+    if (dt < -HIT_WINDOW) continue;
+
+    let hit = false;
+    if (note.type === 'L') hit = justClosedB || (closedB && Math.abs(dt) < 60);
+    else if (note.type === 'R') hit = justClosedA || (closedA && Math.abs(dt) < 60);
+    else if (note.type === 'B') hit = (closedA && closedB) && (justClosedA || justClosedB || Math.abs(dt) < 60);
+
+    if (hit) {
+      const accuracy = Math.abs(dt) < PERFECT_WINDOW ? 'perfect' : 'good';
+      registerHit(note, t, accuracy, dt);
+    }
+  }
+}
+
+function handleActiveHold(note, t) {
+  const g = state.game;
+  const elapsed = t - note.holdStart;
+  let stillClosed = false;
+  if (note.type === 'L') stillClosed = state.eyeBClosed;
+  else if (note.type === 'R') stillClosed = state.eyeAClosed;
+  else if (note.type === 'B') stillClosed = state.eyeAClosed && state.eyeBClosed;
+
+  if (elapsed >= note.hold) {
+    note.holdDone = true;
+    g.hits++;
+    g.score += 50;
+    g.combo++;
+    g.maxCombo = Math.max(g.maxCombo, g.combo);
+    updateHUD();
+    spawnEffect(note, true);
+  } else if (!stillClosed) {
+    note.holdDone = true;
+    g.combo = 0;
+    updateHUD();
+  }
+}
+
+function registerHit(note, t, accuracy) {
+  const g = state.game;
+  note.hit = true;
+  g.hits++;
+  g.combo++;
+  g.maxCombo = Math.max(g.maxCombo, g.combo);
+  let points = accuracy === 'perfect' ? 150 : 100;
+  if (accuracy === 'perfect') g.perfects++;
+  const mult = 1 + Math.min(g.combo, 50) * 0.02;
+  g.score += Math.round(points * mult);
+  if (note.hold > 0) {
+    note.holdStart = t;
+    note.holdDone = false;
+  }
+  updateHUD();
+  spawnEffect(note, accuracy === 'perfect');
+}
+
+function spawnEffect(note, perfect) {
+  const g = state.game;
+  const canvas = $('gameCanvas');
+  const W = canvas.width, H = canvas.height;
+  const hitY = H - 140 * Math.min(window.devicePixelRatio || 1, 2);
+  const color = note.type === 'L' ? '#4a9eff' : note.type === 'R' ? '#ff8c42' : '#b04aff';
+  if (note.type === 'B') {
+    g.effects.push({ x: W * 0.25, y: hitY, time: performance.now(), color, perfect });
+    g.effects.push({ x: W * 0.75, y: hitY, time: performance.now(), color, perfect });
+  } else {
+    const x = note.type === 'L' ? W * 0.25 : W * 0.75;
+    g.effects.push({ x, y: hitY, time: performance.now(), color, perfect });
+  }
+}
+
+function updateHUD() {
+  $('scoreVal').textContent = state.game.score;
+  $('comboVal').textContent = state.game.combo;
+}
+
+function endGame() {
+  const g = state.game;
+  g.running = false;
+  g.finished = true;
+  if (gameRafId) { cancelAnimationFrame(gameRafId); gameRafId = null; }
+  if (countdownRafId) { cancelAnimationFrame(countdownRafId); countdownRafId = null; }
+  if (audio.ctx) { try { audio.ctx.close(); } catch (e) {} audio.ctx = null; }
+  showScreen('results');
+  const acc = g.totalNotes > 0 ? Math.round((g.hits / g.totalNotes) * 100) : 0;
+  $('resScore').textContent = g.score;
+  $('resCombo').textContent = g.maxCombo;
+  $('resAccuracy').textContent = acc + '%';
+}
+
+function resizeCanvas() {
+  const canvas = $('gameCanvas');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = window.innerWidth * dpr;
+  canvas.height = window.innerHeight * dpr;
+  canvas.style.width = window.innerWidth + 'px';
+  canvas.style.height = window.innerHeight + 'px';
+}
+
+window.addEventListener('resize', () => { if (state.game.running) resizeCanvas(); });
+
+function roundRect(ctx, x, y, w, h, r) {
+  if (h < 0) { y += h; h = -h; }
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function renderGame(t) {
+  const canvas = $('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  ctx.fillStyle = '#08080f';
+  ctx.fillRect(0, 0, W, H);
+
+  const hitY = H - 140 * dpr;
+  const laneL = W * 0.25;
+  const laneR = W * 0.75;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, 'rgba(74,158,255,0.03)');
+  grad.addColorStop(1, 'rgba(255,140,66,0.03)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(W * 0.5, 0); ctx.lineTo(W * 0.5, H); ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(0, hitY); ctx.lineTo(W, hitY); ctx.stroke();
+
+  const drawHitZone = (x, closed, color) => {
+    ctx.beginPath();
+    ctx.arc(x, hitY, 46 * dpr, 0, Math.PI * 2);
+    if (closed) {
+      ctx.fillStyle = color; ctx.globalAlpha = 0.35; ctx.fill(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = color; ctx.lineWidth = 4;
+    } else {
+      ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = 2;
+    }
+    ctx.stroke();
+  };
+  drawHitZone(laneL, state.eyeBClosed, '#4a9eff');
+  drawHitZone(laneR, state.eyeAClosed, '#ff8c42');
+
+  const pixelsPerMs = (hitY - 60 * dpr) / LEAD_TIME;
+
+  for (const note of state.game.notes) {
+    if (note.missed) continue;
+    const timeUntilHit = note.time - t;
+    let y = hitY - timeUntilHit * pixelsPerMs;
+    if (y < -200 * dpr && note.hold === 0) continue;
+    if (note.hit && note.hold === 0) continue;
+
+    const color = note.type === 'L' ? '#4a9eff' : note.type === 'R' ? '#ff8c42' : '#b04aff';
+
+    if (note.hold > 0 && !note.holdDone) {
+      const holdEndY = hitY - (timeUntilHit + note.hold) * pixelsPerMs;
+      const lanes = note.type === 'B' ? [laneL, laneR] : note.type === 'L' ? [laneL] : [laneR];
+      for (const lx of lanes) {
+        const barX = lx - 28 * dpr, barW = 56 * dpr;
+        const topY = Math.min(y, holdEndY), botY = Math.max(y, holdEndY);
+        const g2 = ctx.createLinearGradient(0, topY, 0, botY);
+        g2.addColorStop(0, color + '88'); g2.addColorStop(1, color + '44');
+        ctx.fillStyle = g2;
+        roundRect(ctx, barX, topY, barW, botY - topY, 12 * dpr); ctx.fill();
+        if (note.holdActive) {
+          ctx.strokeStyle = color; ctx.lineWidth = 3 * dpr;
+          roundRect(ctx, barX, topY, barW, botY - topY, 12 * dpr); ctx.stroke();
+        }
+      }
+    }
+
+    if (!note.hit || note.holdActive) {
+      const lanes = note.type === 'B' ? [laneL, laneR] : note.type === 'L' ? [laneL] : [laneR];
+      for (const lx of lanes) {
+        const nw = 70 * dpr, nh = 32 * dpr;
+        const nx = lx - nw / 2, ny = y - nh / 2;
+        if (Math.abs(timeUntilHit) < HIT_WINDOW) { ctx.shadowColor = color; ctx.shadowBlur = 20 * dpr; }
+        const grad2 = ctx.createLinearGradient(nx, ny, nx, ny + nh);
+        grad2.addColorStop(0, color); grad2.addColorStop(1, color + 'cc');
+        ctx.fillStyle = grad2;
+        roundRect(ctx, nx, ny, nw, nh, 10 * dpr); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = 'rgba(255,255,255,0.25)';
+        roundRect(ctx, nx + 6 * dpr, ny + 4 * dpr, nw - 12 * dpr, 6 * dpr, 3 * dpr); ctx.fill();
+      }
+    }
+  }
+
+  const now = performance.now();
+  state.game.effects = state.game.effects.filter(fx => now - fx.time < 500);
+  for (const fx of state.game.effects) {
+    const p = (now - fx.time) / 500;
+    ctx.globalAlpha = (1 - p) * 0.6;
+    ctx.strokeStyle = fx.color;
+    ctx.lineWidth = (fx.perfect ? 6 : 3) * dpr;
+    ctx.beginPath();
+    ctx.arc(fx.x, fx.y, 46 * dpr + p * 40 * dpr, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  if (!faceDetected) {
+    ctx.fillStyle = 'rgba(255,80,80,0.9)';
+    ctx.font = `bold ${16 * dpr}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('⚠ Face not detected — please face the camera', W / 2, H / 2);
+  }
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function main() {
+  try {
+    await initMediaPipe();
+    $('loading').classList.add('hidden');
+  } catch (err) {
+    console.error(err);
+    $('loadingText').textContent = 'Error loading AI model: ' + err.message;
+    $('loadingText').style.color = '#ff5a5a';
+    $('loading').querySelector('.spinner').style.display = 'none';
+  }
+}
+
+$('startBtn').onclick = async () => {
+  try {
+    $('loading').classList.remove('hidden');
+    $('loadingText').textContent = 'Requesting camera access…';
+    $('loadingText').style.color = '#888';
+    $('loading').querySelector('.spinner').style.display = 'block';
+
+    await initCamera();
+    audio.init();
+    await audio.resume();
+
+    $('loading').classList.add('hidden');
+
+    if (!detectionStarted) {
+      detectionStarted = true;
+      detectionActive = true;
+      requestAnimationFrame(detectionLoop);
+    }
+
+    (function indicatorLoop() {
+      requestAnimationFrame(indicatorLoop);
+      updateCalibIndicators();
+    })();
+
+    await startCalibration();
+  } catch (err) {
+    console.error(err);
+    $('loadingText').textContent = 'Error: ' + err.message;
+    $('loadingText').style.color = '#ff5a5a';
+    $('loading').querySelector('.spinner').style.display = 'none';
+  }
+};
+
+$('playAgainBtn').onclick = () => { if (state.game.song) startGame(state.game.song); };
+$('songSelectBtn').onclick = () => { showScreen('songSelect'); renderSongSelect(); };
+
+main();
+</script>
+</body>
+</html>
